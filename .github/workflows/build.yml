@@ -64,12 +64,14 @@ jobs:
       - name: Configure SDK feeds
         run: |
           cd sdk
-          # feeds.conf must have NO leading whitespace — heredoc with no indent
-          cat > feeds.conf << 'EOF'
-src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10
-src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10
-src-git luci https://git.openwrt.org/project/luci.git;openwrt-24.10
-EOF
+          # Write feeds.conf using printf — avoids YAML block-scalar break
+          # that heredoc causes when content lines have less indentation than run: block
+          printf '%s\n' \
+            'src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10' \
+            'src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10' \
+            'src-git luci https://git.openwrt.org/project/luci.git;openwrt-24.10' \
+            > feeds.conf
+          cat feeds.conf
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
