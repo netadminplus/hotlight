@@ -16,17 +16,17 @@ jobs:
       matrix:
         include:
           - arch: x86_64
-            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/x86/64/openwrt-sdk-24.10.0-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst
-            sdk_name: openwrt-sdk-24.10.0-x86-64
+            sdk_url: https://downloads.openwrt.org/releases/24.10.8/targets/x86/64/openwrt-sdk-24.10.8-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.8-x86-64
           - arch: mips_24kc
-            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/ath79/generic/openwrt-sdk-24.10.0-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
-            sdk_name: openwrt-sdk-24.10.0-ath79-generic
+            sdk_url: https://downloads.openwrt.org/releases/24.10.8/targets/ath79/generic/openwrt-sdk-24.10.8-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.8-ath79-generic
           - arch: mipsel_24kc
-            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/ramips/mt7621/openwrt-sdk-24.10.0-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
-            sdk_name: openwrt-sdk-24.10.0-ramips-mt7621
+            sdk_url: https://downloads.openwrt.org/releases/24.10.8/targets/ramips/mt7621/openwrt-sdk-24.10.8-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.8-ramips-mt7621
           - arch: aarch64_cortex-a53
-            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/mediatek/filogic/openwrt-sdk-24.10.0-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
-            sdk_name: openwrt-sdk-24.10.0-mediatek-filogic
+            sdk_url: https://downloads.openwrt.org/releases/24.10.8/targets/mediatek/filogic/openwrt-sdk-24.10.8-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.8-mediatek-filogic
 
     steps:
       - name: Checkout HotLight source
@@ -43,7 +43,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: sdk-cache
-          key: sdk-${{ matrix.arch }}-24.10.0
+          key: sdk-${{ matrix.arch }}-24.10.8
 
       - name: Download OpenWrt SDK
         run: |
