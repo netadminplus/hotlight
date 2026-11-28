@@ -64,8 +64,6 @@ jobs:
       - name: Configure SDK feeds
         run: |
           cd sdk
-          # Write feeds.conf using printf — avoids YAML block-scalar break
-          # that heredoc causes when content lines have less indentation than run: block
           printf '%s\n' \
             'src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10' \
             'src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10' \
@@ -73,23 +71,34 @@ jobs:
             > feeds.conf
           cat feeds.conf
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          # Install only our direct dependencies — not -a which causes kconfig circular deps
+          ./scripts/feeds install \
+            opennds uhttpd lua libuci-lua iptables tc jsonfilter \
+            luci-base luci-compat luci-lib-base kmod-ipt-conntrack kmod-ipt-nat
 
       - name: Link HotLight packages into SDK
         run: |
           ln -sf $GITHUB_WORKSPACE/package/hotlight-core sdk/package/hotlight-core
           ln -sf $GITHUB_WORKSPACE/package/luci-app-hotlight sdk/package/luci-app-hotlight
 
-      - name: Build hotlight-core
+      - name: Initialize SDK config
         run: |
           cd sdk
-          make package/hotlight-core/compile V=s 2>&1 | tail -20
-          echo "Build status: $?"
+          make defconfig
+
+      - name: Build hotlight-core
+        run: |
+          set -o pipefail
+          cd sdk
+          make package/hotlight-core/compile V=s 2>&1 | tee /tmp/build-core.log | tail -30
+          echo "Exit: $?"
 
       - name: Build luci-app-hotlight
         run: |
+          set -o pipefail
           cd sdk
-          make package/luci-app-hotlight/compile V=s 2>&1 | tail -20
+          make package/luci-app-hotlight/compile V=s 2>&1 | tee /tmp/build-luci.log | tail -30
+          echo "Exit: $?"
 
       - name: Collect built packages
         run: |
