@@ -42,6 +42,28 @@ All answers and all work in this project must follow these rules without excepti
 - Priorities are re-evaluated every session — urgent tasks move up, stale tasks get reviewed
 - **Unanswered questions from PM are tracked** as Waiting tasks — never dropped
 
+## Message Structure Rules
+
+**Every single response must start with these two lines — no exceptions:**
+
+```
+📍 Stage: [current chunk] — [what is happening right now]
+⏭ Next: [the single next required action — who does it and what it is]
+```
+
+Examples:
+- `📍 Stage: C1 — CI builds running on 4 architectures`
+- `⏭ Next: PM — test on physical router OR say "proceed with C2"`
+
+- `📍 Stage: C3 — implementing walled garden`
+- `⏭ Next: Dev — push walled garden implementation and report`
+
+Rules:
+- Stage must name the exact chunk (C1–C10) and what is happening within it
+- Next must be **one action only** — the most important thing that unblocks progress
+- Next must state **who acts** (PM or Dev) so it is never ambiguous
+- If blocked on PM input, Next must state exactly what the PM needs to decide or do
+
 ## Development Cycle Rules
 
 - **Development is divided into meaningful chunks** — not individual tasks, not entire phases
@@ -80,4 +102,4 @@ docs/
 
 ---
 
-*Rules last updated: 2026-11-27*
+*Rules last updated: 2026-11-28*
