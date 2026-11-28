@@ -1,0 +1,111 @@
+name: Build HotLight Packages
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [ published ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/x86/64/openwrt-sdk-24.10.0-x86-64_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.0-x86-64
+          - arch: mips_24kc
+            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/ath79/generic/openwrt-sdk-24.10.0-ath79-generic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.0-ath79-generic
+          - arch: mipsel_24kc
+            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/ramips/mt7621/openwrt-sdk-24.10.0-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.0-ramips-mt7621
+          - arch: aarch64_cortex-a53
+            sdk_url: https://downloads.openwrt.org/releases/24.10.0/targets/mediatek/filogic/openwrt-sdk-24.10.0-mediatek-filogic_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_name: openwrt-sdk-24.10.0-mediatek-filogic
+
+    steps:
+      - name: Checkout HotLight source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3-setuptools rsync swig unzip zlib1g-dev zstd curl
+
+      - name: Cache OpenWrt SDK
+        uses: actions/cache@v4
+        with:
+          path: sdk-cache
+          key: sdk-${{ matrix.arch }}-24.10.0
+
+      - name: Download OpenWrt SDK
+        run: |
+          mkdir -p sdk-cache
+          if [ ! -f "sdk-cache/${{ matrix.sdk_name }}.tar.zst" ]; then
+            curl -L "${{ matrix.sdk_url }}" -o "sdk-cache/${{ matrix.sdk_name }}.tar.zst"
+          fi
+          tar --zstd -xf "sdk-cache/${{ matrix.sdk_name }}.tar.zst"
+          mv ${{ matrix.sdk_name }}* sdk
+
+      - name: Configure SDK feeds
+        run: |
+          cd sdk
+          cat > feeds.conf << 'EOF'
+          src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10
+          src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10
+          src-git luci https://git.openwrt.org/project/luci.git;openwrt-24.10
+          EOF
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Link HotLight packages into SDK
+        run: |
+          ln -sf $GITHUB_WORKSPACE/package/hotlight-core sdk/package/hotlight-core
+          ln -sf $GITHUB_WORKSPACE/package/luci-app-hotlight sdk/package/luci-app-hotlight
+
+      - name: Build hotlight-core
+        run: |
+          cd sdk
+          make package/hotlight-core/compile V=s 2>&1 | tail -20
+          echo "Build status: $?"
+
+      - name: Build luci-app-hotlight
+        run: |
+          cd sdk
+          make package/luci-app-hotlight/compile V=s 2>&1 | tail -20
+
+      - name: Collect built packages
+        run: |
+          mkdir -p artifacts/${{ matrix.arch }}
+          find sdk/bin/packages -name "hotlight*.ipk" -o -name "luci-app-hotlight*.ipk" | \
+            xargs -I{} cp {} artifacts/${{ matrix.arch }}/ 2>/dev/null || true
+          ls -la artifacts/${{ matrix.arch }}/ || echo "No packages found"
+
+      - name: Upload packages as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotlight-${{ matrix.arch }}-24.10
+          path: artifacts/${{ matrix.arch }}/
+          if-no-files-found: warn
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: packages
+
+      - name: Upload packages to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/**/*.ipk

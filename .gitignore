@@ -1,0 +1,12 @@
+sdk/
+sdk-cache/
+*.ipk
+*.apk
+build_dir/
+staging_dir/
+.config
+dl/
+feeds/
+tmp/
+logs/
+creds.txt

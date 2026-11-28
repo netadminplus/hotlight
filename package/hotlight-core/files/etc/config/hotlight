@@ -1,0 +1,35 @@
+config hotlight 'hotspot'
+	option enabled '1'
+	option interface 'br-lan'
+	option gateway_name 'HotLight Hotspot'
+	option max_clients '5'
+	option session_timeout '0'
+	option idle_timeout '0'
+
+config splash 'page'
+	option title 'Welcome'
+	option welcome_msg 'Sign in to access the internet'
+	option logo ''
+	option bg_color '#f8fafc'
+	option btn_color '#2563eb'
+	option footer_text 'Powered by HotLight'
+
+config fas 'server'
+	option port '2050'
+	option secret 'change_this_secret'
+
+# Users — add with: uci add hotlight user
+# config user
+#	option username 'guest'
+#	option password 'guest123'
+#	option profile 'default'
+#	option enabled '1'
+
+# Profiles
+config profile 'default'
+	option name 'Default'
+	option rate_limit_rx '0'
+	option rate_limit_tx '0'
+	option session_timeout '0'
+	option idle_timeout '0'
+	option shared_users '1'

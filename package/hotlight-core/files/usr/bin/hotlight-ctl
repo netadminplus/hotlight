@@ -1,0 +1,125 @@
+#!/bin/sh
+# hotlight-ctl — HotLight management CLI
+
+DAEMON=/usr/sbin/hs-daemon
+PIDFILE=/var/run/hs-daemon.pid
+
+usage() {
+    echo "Usage: hotlight-ctl <command>"
+    echo ""
+    echo "Commands:"
+    echo "  start       Start HotLight hotspot"
+    echo "  stop        Stop HotLight hotspot"
+    echo "  restart     Restart HotLight hotspot"
+    echo "  status      Show hotspot status"
+    echo "  sessions    List active sessions"
+    echo "  kick <mac>  Disconnect a client by MAC address"
+    echo "  add-user    Add a local user (interactive)"
+    echo "  list-users  List all local users"
+    echo "  version     Show HotLight version"
+}
+
+cmd_status() {
+    echo "=== HotLight Status ==="
+    if [ -f "$PIDFILE" ] && kill -0 $(cat "$PIDFILE") 2>/dev/null; then
+        echo "Daemon:    running (PID $(cat $PIDFILE))"
+    else
+        echo "Daemon:    stopped"
+    fi
+
+    local enabled=$(uci -q get hotlight.hotspot.enabled)
+    echo "Enabled:   ${enabled:-1}"
+    echo "Interface: $(uci -q get hotlight.hotspot.interface || echo 'br-lan')"
+    echo "Max clients: $(uci -q get hotlight.hotspot.max_clients || echo '5')"
+
+    echo ""
+    echo "=== openNDS Status ==="
+    ndsctl status 2>/dev/null | grep -E "^(Gateway|Clients|Uptime)" || echo "(not running)"
+}
+
+cmd_sessions() {
+    echo "=== Active Sessions ==="
+    ndsctl json 2>/dev/null | jsonfilter -e '@.clients[*]' 2>/dev/null \
+        || ndsctl clients 2>/dev/null \
+        || echo "No active sessions or openNDS not running"
+}
+
+cmd_kick() {
+    local mac="$1"
+    if [ -z "$mac" ]; then
+        echo "Error: MAC address required"
+        echo "Usage: hotlight-ctl kick <mac>"
+        exit 1
+    fi
+    echo "Disconnecting $mac ..."
+    ndsctl deauth "$mac" && echo "Done" || echo "Failed — client may not be connected"
+}
+
+cmd_add_user() {
+    printf "Username: "; read -r username
+    printf "Password: "; read -r password
+    printf "Profile [default]: "; read -r profile
+    profile="${profile:-default}"
+
+    if [ -z "$username" ] || [ -z "$password" ]; then
+        echo "Error: username and password required"
+        exit 1
+    fi
+
+    uci add hotlight user > /dev/null
+    uci set hotlight.@user[-1].username="$username"
+    uci set hotlight.@user[-1].password="$password"
+    uci set hotlight.@user[-1].profile="$profile"
+    uci set hotlight.@user[-1].enabled="1"
+    uci commit hotlight
+
+    echo "User '$username' added successfully"
+}
+
+cmd_list_users() {
+    echo "=== Local Users ==="
+    printf "%-20s %-20s %-10s\n" "Username" "Profile" "Status"
+    printf "%-20s %-20s %-10s\n" "--------" "-------" "------"
+    uci -q show hotlight | grep "\.username=" | while read -r line; do
+        local section=$(echo "$line" | cut -d. -f2)
+        local uname=$(uci -q get hotlight.${section}.username)
+        local profile=$(uci -q get hotlight.${section}.profile || echo "default")
+        local enabled=$(uci -q get hotlight.${section}.enabled || echo "1")
+        local status="enabled"
+        [ "$enabled" = "0" ] && status="disabled"
+        printf "%-20s %-20s %-10s\n" "$uname" "$profile" "$status"
+    done
+}
+
+case "$1" in
+    start)
+        /etc/init.d/hotlight start
+        ;;
+    stop)
+        /etc/init.d/hotlight stop
+        ;;
+    restart)
+        /etc/init.d/hotlight restart
+        ;;
+    status)
+        cmd_status
+        ;;
+    sessions)
+        cmd_sessions
+        ;;
+    kick)
+        cmd_kick "$2"
+        ;;
+    add-user)
+        cmd_add_user
+        ;;
+    list-users)
+        cmd_list_users
+        ;;
+    version)
+        echo "HotLight v0.1.0"
+        ;;
+    *)
+        usage
+        ;;
+esac
