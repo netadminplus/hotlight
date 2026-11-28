@@ -52,16 +52,24 @@ jobs:
             curl -L "${{ matrix.sdk_url }}" -o "sdk-cache/${{ matrix.sdk_name }}.tar.zst"
           fi
           tar --zstd -xf "sdk-cache/${{ matrix.sdk_name }}.tar.zst"
-          mv ${{ matrix.sdk_name }}* sdk
+          # SDK directory name may have extra suffix (e.g., build timestamp) — find it
+          SDK_DIR=$(find . -maxdepth 1 -type d -name "${{ matrix.sdk_name }}*" | head -1)
+          if [ -z "$SDK_DIR" ]; then
+            echo "ERROR: SDK directory not found after extraction"
+            ls -la
+            exit 1
+          fi
+          mv "$SDK_DIR" sdk
 
       - name: Configure SDK feeds
         run: |
           cd sdk
+          # feeds.conf must have NO leading whitespace — heredoc with no indent
           cat > feeds.conf << 'EOF'
-          src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10
-          src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10
-          src-git luci https://git.openwrt.org/project/luci.git;openwrt-24.10
-          EOF
+src-git base https://git.openwrt.org/openwrt/openwrt.git;openwrt-24.10
+src-git packages https://git.openwrt.org/feed/packages.git;openwrt-24.10
+src-git luci https://git.openwrt.org/project/luci.git;openwrt-24.10
+EOF
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 

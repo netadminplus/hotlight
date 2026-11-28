@@ -1,146 +1,112 @@
 --[[
   HotLight Authentication Library
-  Validates credentials against UCI user database
-  Called by FAS (Forward Authentication Service) handler
+  Validates credentials against UCI user database.
+  Called from shell CGI (hotlight.sh) via: lua /etc/hotlight/lib/auth.lua <username> <password> <clientid>
+  Exit codes: 0=success, 1=invalid credentials, 2=account disabled, 3=hotspot full, 4=input error
+  Stdout: on success prints "OK [session_timeout] [rate_limit_rx] [rate_limit_tx]"
+          on failure prints error code string
 ]]
 
-local uci = require "luci.model.uci".cursor()
+-- Use the standard OpenWrt UCI Lua binding (libuci-lua package)
+local ok, uci_lib = pcall(require, "uci")
+if not ok then
+    io.write("uci_unavailable\n")
+    os.exit(4)
+end
+local cursor = uci_lib.cursor()
 
-local M = {}
+local username = arg[1] or ""
+local password = arg[2] or ""
+local clientid = arg[3] or ""
 
--- Hash password with SHA256 (simple implementation using openssl)
-local function hash_password(password)
-    local handle = io.popen("echo -n '" .. password:gsub("'", "'\\''") .. "' | openssl dgst -sha256 | awk '{print $2}'")
-    local result = handle:read("*a"):gsub("%s+", "")
-    handle:close()
-    return result
+-- Validate inputs
+if username == "" then
+    io.write("username_required\n"); os.exit(4)
+end
+if password == "" then
+    io.write("password_required\n"); os.exit(4)
 end
 
--- Count currently active sessions
+-- Count active authenticated clients via ndsctl
 local function count_active_sessions()
-    local count = 0
-    local f = io.popen("ndsctl json 2>/dev/null | jsonfilter -e '@.clients_auth' 2>/dev/null || echo 0")
-    if f then
-        local n = tonumber(f:read("*a"):gsub("%s+", "")) or 0
-        f:close()
-        count = n
-    end
-    return count
+    local f = io.popen("ndsctl json 2>/dev/null")
+    if not f then return 0 end
+    local data = f:read("*a")
+    f:close()
+    -- Extract clients_auth count from JSON
+    local n = tonumber(data:match('"clients_auth"%s*:%s*(%d+)')) or 0
+    return n
 end
 
--- Get max_clients from config
-local function get_max_clients()
-    local max = tonumber(uci:get("hotlight", "hotspot", "max_clients")) or 5
-    return max
+-- Get configured client limit
+local max_clients = tonumber(cursor:get("hotlight", "hotspot", "max_clients")) or 5
+
+-- Free-tier limit check (max_clients=0 means unlimited / paid)
+if max_clients > 0 then
+    local active = count_active_sessions()
+    if active >= max_clients then
+        io.write("hotspot_full\n"); os.exit(3)
+    end
 end
 
--- Look up a user in UCI config
-local function find_user(username)
-    local user = nil
-    uci:foreach("hotlight", "user", function(s)
-        if s.username == username then
-            user = s
-            return false -- stop iteration
-        end
-    end)
-    return user
+-- Find user in UCI config
+local found_user = nil
+cursor:foreach("hotlight", "user", function(s)
+    if s.username == username then
+        found_user = s
+        return false -- stop iteration
+    end
+end)
+
+if not found_user then
+    io.write("invalid_credentials\n"); os.exit(1)
 end
 
--- Get user profile
-local function get_profile(profile_name)
-    local profile = nil
-    local name = profile_name or "default"
-    uci:foreach("hotlight", "profile", function(s)
-        if s[".name"] == name or s.name == name then
-            profile = s
-            return false
-        end
-    end)
-    -- Fallback to default profile values
-    if not profile then
-        profile = {
-            rate_limit_rx = "0",
-            rate_limit_tx = "0",
-            session_timeout = "0",
-            idle_timeout = "0",
-            shared_users = "1"
-        }
-    end
-    return profile
+if found_user.enabled == "0" then
+    io.write("account_disabled\n"); os.exit(2)
 end
 
---[[
-  Authenticate a user by username and password.
-  Returns:
-    true, profile  -- on success
-    false, reason  -- on failure
-]]
-function M.authenticate(username, password)
-    if not username or username == "" then
-        return false, "username_required"
-    end
-    if not password or password == "" then
-        return false, "password_required"
-    end
-
-    -- Check client limit (free tier enforcement)
-    local max = get_max_clients()
-    if max > 0 then
-        local active = count_active_sessions()
-        if active >= max then
-            return false, "hotspot_full"
-        end
-    end
-
-    -- Find user
-    local user = find_user(username)
-    if not user then
-        return false, "invalid_credentials"
-    end
-
-    -- Check enabled
-    if user.enabled == "0" then
-        return false, "account_disabled"
-    end
-
-    -- Validate password (plain text in C1 — hashed storage added in C2)
-    if user.password ~= password then
-        return false, "invalid_credentials"
-    end
-
-    local profile = get_profile(user.profile)
-    return true, profile
+-- Password check (plain text in C1 — hashed in C2)
+if found_user.password ~= password then
+    io.write("invalid_credentials\n"); os.exit(1)
 end
 
---[[
-  Authorize a client MAC address with openNDS after successful auth.
-  clientid is the token from openNDS FAS.
-]]
-function M.authorize_client(clientid, username, profile)
-    local timeout = tonumber(profile.session_timeout) or 0
-    local cmd
-
-    if timeout > 0 then
-        cmd = string.format("ndsctl auth %s %d %s 2>/dev/null",
-            clientid, timeout, username)
-    else
-        cmd = string.format("ndsctl auth %s 0 %s 2>/dev/null",
-            clientid, username)
+-- Load user profile
+local profile_name = found_user.profile or "default"
+local profile = nil
+cursor:foreach("hotlight", "profile", function(s)
+    if s[".name"] == profile_name then
+        profile = s
+        return false
     end
+end)
 
-    local ret = os.execute(cmd)
-    return ret == 0
+-- Use defaults if profile not found
+local session_timeout = tonumber((profile and profile.session_timeout) or
+    cursor:get("hotlight", "hotspot", "session_timeout") or "0")
+local rate_rx  = tonumber((profile and profile.rate_limit_rx)  or "0")
+local rate_tx  = tonumber((profile and profile.rate_limit_tx)  or "0")
+
+-- Authorize client via ndsctl
+-- ndsctl auth <clientid> <timeout_seconds> <username>
+local auth_cmd = string.format(
+    "ndsctl auth '%s' '%d' '%s' 2>/dev/null",
+    clientid:gsub("'", ""), session_timeout, username:gsub("'", "")
+)
+local ret = os.execute(auth_cmd)
+
+if ret ~= 0 then
+    -- ndsctl auth failed (client may have already authenticated or disconnected)
+    -- Log but don't fail — the client might still be valid
+    os.execute("logger -t hotlight 'ndsctl auth returned non-zero for " .. username .. "'")
 end
 
---[[
-  Log an authentication event
-]]
-function M.log_event(event, username, mac, reason)
-    local msg = string.format(
-        "[hotlight] %s user=%s mac=%s reason=%s",
-        event, username or "-", mac or "-", reason or "-"
-    )
-    os.execute("logger -t hotlight '" .. msg:gsub("'", "") .. "'")
-end
+-- Log successful auth
+os.execute(string.format(
+    "logger -t hotlight 'LOGIN_OK user=%s timeout=%d rate_rx=%d rate_tx=%d'",
+    username, session_timeout, rate_rx, rate_tx
+))
 
-return M
+-- Output result for the shell CGI to read
+io.write(string.format("OK %d %d %d\n", session_timeout, rate_rx, rate_tx))
+os.exit(0)

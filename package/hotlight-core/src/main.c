@@ -89,20 +89,24 @@ static void configure_opennds(const struct hl_config *cfg)
     system(cmd);
 
     if (cfg->session_timeout > 0) {
+        /* openNDS sessiontimeout is in MINUTES — convert from seconds */
         snprintf(cmd, sizeof(cmd),
             "uci set opennds.@opennds[0].sessiontimeout='%d'",
-            cfg->session_timeout);
+            cfg->session_timeout / 60);
         system(cmd);
     }
 
     if (cfg->idle_timeout > 0) {
+        /* openNDS idletimeout is in MINUTES — convert from seconds */
         snprintf(cmd, sizeof(cmd),
             "uci set opennds.@opennds[0].idletimeout='%d'",
-            cfg->idle_timeout);
+            cfg->idle_timeout / 60);
         system(cmd);
     }
 
-    system("uci set opennds.@opennds[0].fasremoteip='127.0.0.1'");
+    /* Do NOT set fasremoteip — openNDS defaults to its own gateway IP,
+     * which is correct. Setting 127.0.0.1 would make client browsers
+     * try to connect to localhost instead of the router's LAN IP. */
     system("uci commit opennds");
 }
 
@@ -110,13 +114,28 @@ static void start_fas_server(const struct hl_config *cfg)
 {
     char cmd[512];
 
-    /* Start uhttpd on FAS port to serve splash page and handle auth */
+    /* Create CGI directory symlink so hotlight.sh is reachable at /cgi-bin/ */
+    system("mkdir -p /etc/hotlight/splash/cgi-bin");
+    system("ln -sf /etc/hotlight/lib/fas.sh /etc/hotlight/splash/cgi-bin/hotlight.sh");
+    system("chmod +x /etc/hotlight/lib/fas.sh");
+
+    /*
+     * Start uhttpd in CGI mode on all interfaces (0.0.0.0) so clients
+     * on the hotspot interface can reach the splash page.
+     * -h: document root (static files)
+     * -x /cgi-bin: enable CGI for scripts under /cgi-bin/ path
+     * -T 30: network read/write timeout
+     * -t 60: CGI script timeout
+     * -P: PID file for clean shutdown
+     * -f: foreground mode (we background it with &)
+     */
     snprintf(cmd, sizeof(cmd),
-        "uhttpd -p 127.0.0.1:%d "
+        "uhttpd -p 0.0.0.0:%d "
         "-h /etc/hotlight/splash "
-        "-l /etc/hotlight/splash "
-        "-L /etc/hotlight/lib/fas.lua "
-        "-f -T 30 -t 60 &",
+        "-x /cgi-bin "
+        "-T 30 -t 60 "
+        "-P /var/run/uhttpd-hotlight.pid "
+        "-f &",
         cfg->fas_port);
     system(cmd);
 }

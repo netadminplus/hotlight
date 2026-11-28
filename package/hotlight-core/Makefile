@@ -15,7 +15,7 @@ define Package/hotlight-core
 	CATEGORY:=Network
 	SUBMENU:=Hotspot
 	TITLE:=HotLight Hotspot Core
-	DEPENDS:=+opennds +uhttpd +uhttpd-mod-lua +lua +libuci-lua +luasocket +iptables +kmod-ipt-conntrack +kmod-ipt-nat +tc
+	DEPENDS:=+opennds +uhttpd +lua +libuci-lua +iptables +kmod-ipt-conntrack +kmod-ipt-nat +tc +jsonfilter
 	URL:=https://hotlight.io
 endef
 
@@ -54,11 +54,11 @@ define Package/hotlight-core/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/hotlight $(1)/etc/config/hotlight
 
-	$(INSTALL_DIR) $(1)/etc/hotlight/splash
-	$(CP) ./files/etc/hotlight/splash/* $(1)/etc/hotlight/splash/
-
+	$(INSTALL_DIR) $(1)/etc/hotlight/splash/cgi-bin
+	# Install lib files (auth.lua + fas.sh)
 	$(INSTALL_DIR) $(1)/etc/hotlight/lib
-	$(CP) ./files/etc/hotlight/lib/* $(1)/etc/hotlight/lib/
+	$(INSTALL_DATA) ./files/etc/hotlight/lib/auth.lua $(1)/etc/hotlight/lib/auth.lua
+	$(INSTALL_BIN)  ./files/etc/hotlight/lib/fas.sh   $(1)/etc/hotlight/lib/fas.sh
 endef
 
 define Package/hotlight-core/postinst
